@@ -4119,13 +4119,26 @@ public class SalesController : ApiControllerBase
 
             /* The same product twice on the form is one line of the sum of the
                two, not two lines that each pass the check on their own. */
+            /* THE PRICE IS THE OPERATOR'S (the owner, 1 Dec): what the customer
+               paid on average is only suggested; a rate typed on the line, and
+               a discount percentage off it, are what is credited. */
             var wanted = body.Lines
                 .GroupBy(l => l.ProductId)
-                .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Qty) })
+                .Select(g => new
+                {
+                    ProductId = g.Key,
+                    Qty = g.Sum(x => x.Qty),
+                    UnitPrice = g.Select(x => x.UnitPrice).FirstOrDefault(p => p is not null),
+                    Discount = g.Select(x => x.DiscountPercent).FirstOrDefault(p => p is not null)
+                })
                 .ToList();
 
             if (wanted.Any(l => l.Qty <= 0))
                 return BadRequest(new { message = "Every item needs a quantity above zero." });
+            if (wanted.Any(l => l.UnitPrice is < 0))
+                return BadRequest(new { message = "A return rate cannot be negative." });
+            if (wanted.Any(l => l.Discount is < 0 or > 100))
+                return BadRequest(new { message = "A discount is between 0 and 100 percent." });
 
             var customer = await _db.Parties.AsNoTracking()
                 .Where(p => p.UserId == body.CustomerId)
@@ -4249,7 +4262,8 @@ public class SalesController : ApiControllerBase
             foreach (var l in wanted.OrderBy(l => names.TryGetValue(l.ProductId, out var nm) ? nm : ""))
             {
                 var sold = bought[l.ProductId];
-                var rate = sold.qty <= 0 ? 0m : Money(sold.value / sold.qty);
+                var suggested = sold.qty <= 0 ? 0m : Money(sold.value / sold.qty);
+                var rate = Money((l.UnitPrice ?? suggested) * (1 - (l.Discount ?? 0m) / 100m));
                 credit += Money(rate * l.Qty);
                 units += l.Qty;
 
@@ -5206,7 +5220,8 @@ public class SalesController : ApiControllerBase
        the condition follows the shelf, and the shelf is the one location the
        whole return is taken back into. There is no date either -- it is today.
        See CreateReturn. */
-    public record ReturnLineRequest(int ProductId, int Qty);
+    /// <summary>UnitPrice and DiscountPercent are optional: without them the customer's average paid rate is credited.</summary>
+    public record ReturnLineRequest(int ProductId, int Qty, decimal? UnitPrice = null, decimal? DiscountPercent = null);
 
     public record ReturnRequest(
         int CustomerId, int LocationId, int? RefundMethodId, string? Reason,

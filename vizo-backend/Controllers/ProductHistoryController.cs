@@ -1379,6 +1379,110 @@ public class ProductHistoryController : ApiControllerBase
     }
 
     // ══════════════════════════════════════════════════════════════════
+    //  PARTIES AND TRANSFERS
+    // ══════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// WHO HAD IT AND WHERE IT WENT (the owner, 1 Dec: "kis party ko kitna
+    /// pieces gaye, kis party se kitna pieces aaye, aur uska transfers kab kab
+    /// aur kahan se kahan hoa"). Pieces only, by party:
+    ///   soldTo           customers billed for it (void bills left out)
+    ///   returnedBy       customers who sent it back (rejected returns left out)
+    ///   boughtFrom       suppliers it was ordered from
+    ///   returnedTo       suppliers it went back to
+    ///   transfers        every move between places, newest first
+    /// The order desk sees no purchasing (as everywhere in this controller),
+    /// so the two supplier lists are empty for it.
+    /// </summary>
+    [HttpGet("parties")]
+    public async Task<IActionResult> Parties(int productId)
+    {
+        try
+        {
+            if (!await _db.Products.AnyAsync(p => p.ProductId == productId))
+                return NotFound(new { message = $"No product with id {productId}." });
+            var seesPurchasing = CurrentRole() != vizo_backend.Services.OrderWorkflow.RoleOrderDept;
+
+            var soldTo = await _db.SalesInvoiceItems.AsNoTracking()
+                .Where(l => l.ProductId == productId && l.Invoice.Status.StatusKey != "VOID")
+                .GroupBy(l => new { l.Invoice.CustomerUserId, name = l.Invoice.CustomerUser.DisplayName ?? l.Invoice.CustomerUser.LegalName, code = l.Invoice.CustomerUser.PartyCode })
+                .Select(g => new
+                {
+                    partyId = g.Key.CustomerUserId, name = g.Key.name, code = g.Key.code,
+                    pieces = g.Sum(l => l.Quantity),
+                    documents = g.Select(l => l.InvoiceId).Distinct().Count(),
+                    last = g.Max(l => l.Invoice.InvoiceDate)
+                })
+                .OrderByDescending(x => x.pieces)
+                .ToListAsync();
+
+            var returnedBy = await _db.SalesReturnItems.AsNoTracking()
+                .Where(l => l.ProductId == productId && l.Return.Status.StatusKey != "REJECTED")
+                .GroupBy(l => new { l.Return.CustomerUserId, name = l.Return.CustomerUser.DisplayName ?? l.Return.CustomerUser.LegalName, code = l.Return.CustomerUser.PartyCode })
+                .Select(g => new
+                {
+                    partyId = g.Key.CustomerUserId, name = g.Key.name, code = g.Key.code,
+                    pieces = g.Sum(l => l.Quantity),
+                    documents = g.Select(l => l.ReturnId).Distinct().Count(),
+                    last = g.Max(l => l.Return.ReturnDate)
+                })
+                .OrderByDescending(x => x.pieces)
+                .ToListAsync();
+
+            var boughtFrom = !seesPurchasing ? new List<PartyPieces>() : await _db.PurchaseOrderItems.AsNoTracking()
+                .Where(l => l.ProductId == productId)
+                .GroupBy(l => new { l.Po.SupplierUserId, name = l.Po.SupplierUser.DisplayName ?? l.Po.SupplierUser.LegalName, code = l.Po.SupplierUser.PartyCode })
+                .Select(g => new PartyPieces(g.Key.SupplierUserId, g.Key.name, g.Key.code,
+                    g.Sum(l => l.Quantity), g.Select(l => l.PoId).Distinct().Count(), g.Max(l => l.Po.PoDate)))
+                .ToListAsync();
+
+            var returnedTo = !seesPurchasing ? new List<PartyPieces>() : await _db.PurchaseReturnItems.AsNoTracking()
+                .Where(l => l.ProductId == productId && l.Pr.Status.StatusKey != "REJECTED")
+                .GroupBy(l => new { l.Pr.SupplierUserId, name = l.Pr.SupplierUser.DisplayName ?? l.Pr.SupplierUser.LegalName, code = l.Pr.SupplierUser.PartyCode })
+                .Select(g => new PartyPieces(g.Key.SupplierUserId, g.Key.name, g.Key.code,
+                    g.Sum(l => l.Quantity), g.Select(l => l.PrId).Distinct().Count(), g.Max(l => l.Pr.ReturnDate)))
+                .ToListAsync();
+
+            var transfers = await _db.StockTransferItems.AsNoTracking()
+                .Where(l => l.ProductId == productId)
+                .OrderByDescending(l => l.Transfer.TransferDate).ThenByDescending(l => l.TransferId)
+                .Take(200)
+                .Select(l => new
+                {
+                    id = l.TransferId, transferNo = l.Transfer.TransferNo, date = l.Transfer.TransferDate,
+                    receivedOn = l.Transfer.ReceivedOn,
+                    from = l.Transfer.FromLocation.LocationName, to = l.Transfer.ToLocation.LocationName,
+                    pieces = l.Quantity, status = l.Transfer.Status.StatusKey, statusName = l.Transfer.Status.StatusName,
+                    by = l.Transfer.InitiatedByUser.User.FullName
+                })
+                .ToListAsync();
+
+            return Ok(new
+            {
+                totals = new
+                {
+                    sold = soldTo.Sum(x => x.pieces), returnedByCustomers = returnedBy.Sum(x => x.pieces),
+                    bought = boughtFrom.Sum(x => x.Pieces), returnedToSuppliers = returnedTo.Sum(x => x.Pieces),
+                    transferred = transfers.Sum(x => x.pieces)
+                },
+                soldTo, returnedBy,
+                boughtFrom = boughtFrom.OrderByDescending(x => x.Pieces)
+                    .Select(x => new { partyId = x.PartyId, name = x.Name, code = x.Code, pieces = x.Pieces, documents = x.Documents, last = x.Last }),
+                returnedTo = returnedTo.OrderByDescending(x => x.Pieces)
+                    .Select(x => new { partyId = x.PartyId, name = x.Name, code = x.Code, pieces = x.Pieces, documents = x.Documents, last = x.Last }),
+                transfers,
+                seesPurchasing
+            });
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex, $"load who had product {productId}");
+        }
+    }
+
+    public sealed record PartyPieces(int PartyId, string Name, string Code, int Pieces, int Documents, DateOnly Last);
+
+    // ══════════════════════════════════════════════════════════════════
     //  THE STOCK LEDGER
     // ══════════════════════════════════════════════════════════════════
 

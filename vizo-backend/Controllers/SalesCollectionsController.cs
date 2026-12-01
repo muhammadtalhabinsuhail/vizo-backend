@@ -264,14 +264,28 @@ public class SalesCollectionsController : ApiControllerBase
         {
             if (body.Amount <= 0) return BadRequest(new { message = "Enter the amount you collected." });
 
-            var row = await Project(OpenOrders().Where(o => o.OrderId == body.OrderId)).FirstOrDefaultAsync();
-            if (row is null) return BadRequest(new { message = "Pick one of your orders that still owes money." });
+            /* BY CUSTOMER, NOT BY ORDER (the owner, 1 Dec: "wo order k hisaab
+               sy payment ni krta"). A shop pays an amount against what it owes;
+               the amount is spread over its open orders oldest first -- the
+               delivered ones before those still on their way -- so each order
+               still shows what is left on it. An older screen that names one
+               order is still served: that order alone takes the money. */
+            var scope = OpenOrders();
+            if (body.CustomerId is int cid) scope = scope.Where(o => o.CustomerUserId == cid);
+            else if (body.OrderId is int oid) scope = scope.Where(o => o.OrderId == oid);
+            else return BadRequest(new { message = "Pick the customer who paid." });
 
-            var collectable = row.collectable;
-            if (collectable <= 0)
-                return BadRequest(new { message = $"Nothing more can be collected on {row.orderNo} -- it is paid, or the rest is already waiting to be confirmed." });
+            var open = (await Project(scope).ToListAsync())
+                .Where(r => r.collectable > 0)
+                .OrderByDescending(r => r.status == OrderWorkflow.Delivered).ThenBy(r => r.orderDate).ThenBy(r => r.id)
+                .ToList();
+            if (open.Count == 0)
+                return BadRequest(new { message = "Nothing more can be collected from this customer -- it is paid, or the rest is already waiting to be confirmed." });
+
+            var collectable = open.Sum(r => r.collectable);
+            var row = open[0];
             if (body.Amount > collectable)
-                return BadRequest(new { message = $"{row.orderNo} can take at most PKR {collectable:N0} more." });
+                return BadRequest(new { message = $"{row.customerName} owes at most PKR {collectable:N0} on open orders." });
 
             /* HOW IT WAS PAID: cash, or bank. Bank needs the bank's name and
                the transaction or cheque number; a cheque date makes it a cheque. */
@@ -317,18 +331,29 @@ public class SalesCollectionsController : ApiControllerBase
             };
             _db.Collections.Add(c);
             await _db.SaveChangesAsync();
-            _db.CollectionAllocations.Add(new CollectionAllocation { CollectionId = c.CollectionId, OrderId = row.id, Amount = body.Amount });
+            /* Oldest first, each order up to what is left on it. */
+            var left = body.Amount;
+            var onOrders = new List<string>();
+            foreach (var o in open)
+            {
+                if (left <= 0) break;
+                var take = Math.Min(left, o.collectable);
+                _db.CollectionAllocations.Add(new CollectionAllocation { CollectionId = c.CollectionId, OrderId = o.id, Amount = take });
+                onOrders.Add(o.orderNo);
+                left -= take;
+            }
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
 
-            await Log("COLLECTION_RECORDED", "Collection", c.ReceiptNo, $"{row.orderNo} {body.Amount:N2} {methodKey}", 2);
+            var ordersText = string.Join(", ", onOrders);
+            await Log("COLLECTION_RECORDED", "Collection", c.ReceiptNo, $"{ordersText} {body.Amount:N2} {methodKey}", 2);
 
             var paid = how == "CASH" ? "cash" : $"{(methodKey == "CHEQUE" ? "cheque" : "bank")} -- {bankName}, ref {reference}";
             await _push.NotifyRolesAsync(
                 new[] { OrderWorkflow.RoleAdmin, OrderWorkflow.RoleAccountant },
                 NotificationKinds.CollectionRecorded,
                 $"Payment collected by {CurrentUserName()}",
-                $"{c.ReceiptNo}: PKR {body.Amount:N0} from {row.customerName} on {row.orderNo} ({paid}). Waiting for you to confirm.",
+                $"{c.ReceiptNo}: PKR {body.Amount:N0} from {row.customerName} on {ordersText} ({paid}). Waiting for you to confirm.",
                 url: "/accounting/collections",
                 exceptUserId: CurrentUserId());
 
@@ -353,8 +378,12 @@ public class SalesCollectionsController : ApiControllerBase
         return s.Length <= max ? s : s[..max];
     }
 
-    /// <summary>PaidBy is "CASH" or "BANK". A cheque is BANK with a ChequeDate.</summary>
+    /// <summary>
+    /// PaidBy is "CASH" or "BANK". A cheque is BANK with a ChequeDate.
+    /// CustomerId spreads the money over that customer's open orders; OrderId
+    /// (an older screen) puts it on that one order.
+    /// </summary>
     public record RecordRequest(
-        int OrderId, decimal Amount, string? PaidBy, string? BankName, string? ReferenceNo,
-        DateOnly? ChequeDate, DateOnly? CollectedOn, string? Note);
+        int? OrderId, decimal Amount, string? PaidBy, string? BankName, string? ReferenceNo,
+        DateOnly? ChequeDate, DateOnly? CollectedOn, string? Note, int? CustomerId = null);
 }

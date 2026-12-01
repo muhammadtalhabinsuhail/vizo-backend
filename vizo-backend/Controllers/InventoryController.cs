@@ -1169,7 +1169,11 @@ public class InventoryController : ApiControllerBase
     //  ADJUSTMENTS
     // ══════════════════════════════════════════════════════════════════
 
+    /* STOCK CORRECTION IS NOT THE ORDER DESK'S (the owner, 1 Dec): every
+       adjustment action needs stock.correct, which database/52 takes away
+       from order-dept -- the Super Admin keeps it. */
     [HttpGet("adjustments")]
+    [Authorize(Policy = "perm:stock.correct")]
     public async Task<IActionResult> GetAdjustments([FromQuery] string? status)
     {
         try
@@ -1205,6 +1209,7 @@ public class InventoryController : ApiControllerBase
     }
 
     [HttpGet("adjustments/{id:int}")]
+    [Authorize(Policy = "perm:stock.correct")]
     public async Task<IActionResult> GetAdjustment(int id)
     {
         try
@@ -1548,6 +1553,7 @@ public class InventoryController : ApiControllerBase
     /// would silently undo their sale.
     /// </summary>
     [HttpPost("adjustments")]
+    [Authorize(Policy = "perm:stock.correct")]
     public async Task<IActionResult> CreateAdjustment([FromBody] AdjustmentRequest body)
     {
         try

@@ -184,7 +184,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo { Title = "AdvPOS API", Version = "v1" });
+    c.SwaggerDoc("v1", new OpenApiInfo { Title = "Vizo Sales API", Version = "v1" });
     c.CustomSchemaIds(type => type.FullName);
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
@@ -267,6 +267,6 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<NotificationHub>(NotificationHub.Path);
 
-app.MapGet("/", () => "AdvPOS API is running. Swagger: /swagger");
+app.MapGet("/", () => "Vizo Sales API is running. Swagger: /swagger");
 
 app.Run();

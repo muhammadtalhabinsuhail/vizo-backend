@@ -268,7 +268,7 @@ public static class DatabaseBackup
     /// live database, and that is a decision for the owner at a desk with the
     /// file in hand, not a click in a browser.
     /// </summary>
-    private static string RestoreText(int? level) => $@"AdvPOS logical backup -- how to restore it
+    private static string RestoreText(int? level) => $@"Vizo Sales logical backup -- how to restore it
 ==========================================
 
 This zip holds DATA ONLY: one CSV per table (COPY ... FORMAT csv, HEADER),

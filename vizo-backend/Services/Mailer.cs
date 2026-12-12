@@ -22,7 +22,7 @@ namespace vizo_backend.Services;
 ///
 ///     "EmailSettings": {
 ///       "SmtpHost": "smtp.gmail.com", "SmtpPort": 587,
-///       "SenderEmail": "...", "SenderPassword": "...", "SenderName": "AdvPOS",
+///       "SenderEmail": "...", "SenderPassword": "...", "SenderName": "Vizo Sales",
 ///       "PickupDirectory": ""          &lt;-- optional, see below
 ///     }
 ///
@@ -61,7 +61,7 @@ public static class Mailer
         var secret = s["SenderPassword"] ?? "";
 
         var msg = new MimeMessage();
-        msg.From.Add(new MailboxAddress(s["SenderName"] ?? "AdvPOS", sender));
+        msg.From.Add(new MailboxAddress(s["SenderName"] ?? "Vizo Sales", sender));
         msg.To.Add(new MailboxAddress(toName, toEmail));
         msg.Subject = subject;
         msg.Body = new BodyBuilder { HtmlBody = html, TextBody = text }.ToMessageBody();
@@ -101,7 +101,7 @@ public static class Mailer
             : "Somebody (hopefully you) asked to reset the password on your account.";
 
         var html = Frame($@"
-              <h2 style=""margin:0 0 8px;font-size:20px"">Reset your AdvPOS password</h2>
+              <h2 style=""margin:0 0 8px;font-size:20px"">Reset your Vizo Sales password</h2>
               <p style=""margin:0 0 8px;color:#475569"">Hello {Enc(name)}. {why}</p>
               <p style=""margin:0 0 24px;color:#475569"">Enter this code on the <b>Forgot password</b> screen, then choose a new password.</p>
               {CodeBox(code, 10)}
@@ -110,10 +110,10 @@ public static class Mailer
                 Your current password still works until you choose a new one. Did not expect this? You can ignore it.
               </p>{LinkLine(cfg, "/forgot-password?email=" + Uri.EscapeDataString(to), "Open the reset screen")}");
 
-        var text = $"Your AdvPOS password reset code is {code}. It is valid for {minutes} minutes. " +
+        var text = $"Your Vizo Sales password reset code is {code}. It is valid for {minutes} minutes. " +
                    "Your current password keeps working until you choose a new one.";
 
-        return SendAsync(cfg, to, name, $"{code} is your AdvPOS password reset code", html, text);
+        return SendAsync(cfg, to, name, $"{code} is your Vizo Sales password reset code", html, text);
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ public static class Mailer
     public static Task SendTemporaryPasswordAsync(IConfiguration cfg, string to, string name,
                                                   string password, bool isNewAccount)
     {
-        var heading = isNewAccount ? "Your AdvPOS account is ready" : "Your AdvPOS password was reset";
+        var heading = isNewAccount ? "Your Vizo Sales account is ready" : "Your Vizo Sales password was reset";
         var lead = isNewAccount
             ? "An account has been created for you. Sign in with this address and the temporary password below."
             : "Your administrator has set a temporary password on your account. Sign in with it below.";
@@ -134,7 +134,7 @@ public static class Mailer
               <p style=""margin:0 0 20px;color:#475569"">Email: <b>{Enc(to)}</b></p>
               {CodeBox(password, 3)}
               <p style=""margin:24px 0 0;color:#475569"">You will be asked to choose your own password straight after signing in.</p>
-              <p style=""margin:12px 0 0;color:#94a3b8;font-size:13px"">Do not forward this message.</p>{LinkLine(cfg, "/login", "Sign in to AdvPOS")}");
+              <p style=""margin:12px 0 0;color:#94a3b8;font-size:13px"">Do not forward this message.</p>{LinkLine(cfg, "/login", "Sign in to Vizo Sales")}");
 
         var text = $"{heading}. Email: {to}. Temporary password: {password}. " +
                    "You will be asked to choose your own password after signing in.";

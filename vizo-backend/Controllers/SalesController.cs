@@ -4823,8 +4823,8 @@ public class SalesController : ApiControllerBase
             paid = i.TotalAmount;
 
         return new InvoicePdf.Data(
-            CompanyName: c?.CompanyName ?? "AdvPOS",
-            CompanyLegalName: c?.LegalName ?? c?.CompanyName ?? "AdvPOS",
+            CompanyName: c?.CompanyName ?? "Vizo Sales",
+            CompanyLegalName: c?.LegalName ?? c?.CompanyName ?? "Vizo Sales",
             CompanyAddress: c?.AddressLine ?? "",
             CompanyCity: c?.city ?? "",
             CompanyCountry: c?.Country ?? "",

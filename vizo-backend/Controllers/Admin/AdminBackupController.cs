@@ -211,7 +211,7 @@ public class AdminBackupController : AdminControllerBase
                 });
             }
 
-            var fileName = $"advpos-backup-{row.StartedAt:yyyyMMdd-HHmmss}.zip";
+            var fileName = $"vizo-sales-backup-{row.StartedAt:yyyyMMdd-HHmmss}.zip";
             _db.BackupFiles.Add(new BackupFile
             {
                 BackupId = row.BackupId,

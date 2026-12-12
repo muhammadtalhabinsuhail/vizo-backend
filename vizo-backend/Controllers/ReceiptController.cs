@@ -140,7 +140,7 @@ public class ReceiptController : ApiControllerBase
             paid = i.TotalAmount;
 
         return new ReceiptPdf.Data(
-            CompanyName: c?.CompanyName ?? "AdvPOS",
+            CompanyName: c?.CompanyName ?? "Vizo Sales",
             CompanyPhone: c?.Phone,
             CompanyCity: c?.city,
             CurrencySymbol: c?.CurrencySymbol ?? "PKR",

@@ -2633,8 +2633,8 @@ public partial class AccountingController : ApiControllerBase
             .FirstOrDefaultAsync();
 
         return new DocumentPdf.LetterHead(
-            c?.CompanyName ?? "AdvPOS",
-            c?.LegalName ?? c?.CompanyName ?? "AdvPOS",
+            c?.CompanyName ?? "Vizo Sales",
+            c?.LegalName ?? c?.CompanyName ?? "Vizo Sales",
             c?.AddressLine ?? "", c?.city ?? "", c?.Country ?? "",
             c?.Phone ?? "", c?.Email ?? "", c?.Ntn ?? "", c?.Strn ?? "",
             c?.CurrencySymbol ?? "PKR");

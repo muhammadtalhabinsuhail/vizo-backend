@@ -511,13 +511,13 @@ public class AuthController : ControllerBase
         var msg = new MimeMessage();
         msg.From.Add(new MailboxAddress(s["SenderName"], s["SenderEmail"]));
         msg.To.Add(new MailboxAddress(name, to));
-        msg.Subject = $"{code} is your AdvPOS password reset code";
+        msg.Subject = $"{code} is your Vizo Sales password reset code";
 
         msg.Body = new BodyBuilder
         {
             HtmlBody = $@"
             <div style=""font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px;color:#0f172a"">
-              <h2 style=""margin:0 0 8px;font-size:20px"">Reset your AdvPOS password</h2>
+              <h2 style=""margin:0 0 8px;font-size:20px"">Reset your Vizo Sales password</h2>
               <p style=""margin:0 0 24px;color:#475569"">Hello {System.Net.WebUtility.HtmlEncode(name)}, use this code to continue.</p>
               <div style=""background:#0f172a;color:#facc15;font-size:34px;font-weight:700;letter-spacing:10px;
                           text-align:center;padding:20px;border-radius:10px"">{code}</div>
@@ -526,7 +526,7 @@ public class AuthController : ControllerBase
                 Did not ask for this? Nothing has changed on your account. You can ignore this message.
               </p>
             </div>",
-            TextBody = $"Your AdvPOS password reset code is {code}. It is valid for {minutes} minutes."
+            TextBody = $"Your Vizo Sales password reset code is {code}. It is valid for {minutes} minutes."
         }.ToMessageBody();
 
         using var client = new SmtpClient();

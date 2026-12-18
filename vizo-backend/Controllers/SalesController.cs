@@ -2531,6 +2531,86 @@ public class SalesController : ApiControllerBase
     }
 
     /// <summary>
+    /// The red warning on an order: which items the place it goes out of cannot
+    /// cover, and whether to transfer or purchase them (StockWarnings). `items`
+    /// is empty when nothing is short or the goods have left.
+    /// </summary>
+    [HttpGet("orders/{id:int}/stock-warning")]
+    public async Task<IActionResult> GetOrderStockWarning(int id)
+    {
+        try
+        {
+            var mine = WatchableOrders();
+            if (!await mine.AnyAsync(o => o.OrderId == id))
+                return await _db.SalesOrders.AnyAsync(o => o.OrderId == id)
+                    ? NotYours("order")
+                    : NotFound(new { message = $"No order with id {id}." });
+
+            var w = (await StockWarnings.ForAsync(_db, mine.Where(o => o.OrderId == id))).FirstOrDefault();
+            return Ok(w is null ? new { items = Array.Empty<object>() } : WarningView(w));
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex, $"check the stock for order {id}");
+        }
+    }
+
+    /// <summary>The same for every order the caller may see: the mark on the order lists.</summary>
+    [HttpGet("orders/stock-warnings")]
+    public async Task<IActionResult> GetStockWarnings()
+    {
+        try
+        {
+            var all = await StockWarnings.ForAsync(_db, WatchableOrders());
+            return Ok(new { items = all.Select(w => new { orderId = w.OrderId, shortItems = w.Items.Count }) });
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex, "check the stock for open orders");
+        }
+    }
+
+    /// <summary>A rep's own orders (as in GetOrders), everybody else's all of them.</summary>
+    private IQueryable<SalesOrder> WatchableOrders()
+    {
+        var me = SalesScopeUserId();
+        return _db.SalesOrders.AsNoTracking()
+            .Where(o => me == null || o.SalesPersonUserId == me || o.CreatedByUserId == me);
+    }
+
+    /// <summary>
+    /// What the caller may read of a warning. A salesperson is told WHICH items
+    /// are short and how it will be put right, and no stock figure at all -- the
+    /// rule GetOrderStock keeps -- so the counts are left out, not just hidden
+    /// on the screen.
+    /// </summary>
+    private object WarningView(OrderStockWarning w)
+    {
+        var noCounts = SalesScopeUserId() is not null;
+        return new
+        {
+            placeId = w.PlaceId,
+            placeName = w.PlaceName,
+            items = w.Items.Select(i => new
+            {
+                productId = i.ProductId,
+                name = i.Name,
+                sku = i.Sku,
+                needed = i.Needed,
+                onHand = noCounts ? (int?)null : i.OnHand,
+                shortBy = noCounts ? (int?)null : i.ShortBy,
+                /* The yes/no of each remedy, which is all a rep gets. */
+                isArriving = i.Arriving.Count > 0,
+                canTransfer = i.TransferFrom.Count > 0,
+                mustPurchase = i.Purchase > 0,
+                arriving = noCounts ? new List<StockWarningArrival>() : i.Arriving,
+                transferFrom = noCounts ? new List<StockWarningSource>() : i.TransferFrom,
+                purchase = noCounts ? (int?)null : i.Purchase
+            })
+        };
+    }
+
+    /// <summary>
     /// The queue of orders parked over their credit limit. Accountant and owner
     /// only -- a sales rep must not see, let alone clear, this list.
     ///

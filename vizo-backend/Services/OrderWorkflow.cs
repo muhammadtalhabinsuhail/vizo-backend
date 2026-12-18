@@ -316,7 +316,9 @@ public static class OrderWorkflow
     /// The Super Admin always may. Accounts may while the order is theirs to
     /// deal with -- confirmed, or invoiced and not yet picked -- because that
     /// is the half of "Invoiced/Edit" that is not the invoice: a price the
-    /// office has to correct before the customer is billed for it. Once the
+    /// office has to correct before the customer is billed for it -- or while it
+    /// is held over the customer's limit, where bringing the order down is one
+    /// of the answers (the owner, 19 Dec). Once the
     /// warehouse has the order in hand the goods are moving, so it goes back to
     /// being the owner's decision alone.
     ///
@@ -325,7 +327,7 @@ public static class OrderWorkflow
     /// </summary>
     public static bool MayEditOrder(string roleKey, string statusKey) =>
         roleKey == RoleAdmin ||
-        (roleKey == RoleAccountant && statusKey is Confirmed or Invoiced);
+        (roleKey == RoleAccountant && statusKey is Confirmed or Invoiced or CreditHold);
 
     /// <summary>
     /// Which roles hear about an order arriving at this status, and in what

@@ -467,14 +467,7 @@ public class SalesController : ApiControllerBase
             /* Credit-hold decision. The rep cannot set a limit and cannot wave a
                breach through -- the order is saved ON HOLD and lands on the
                Super Admin dashboard for the owner to approve. */
-            var party = await _db.Parties.AsNoTracking()
-                .FirstOrDefaultAsync(p => p.UserId == body.CustomerId);
-            var outstanding = await _db.JournalEntryLines
-                .Where(l => l.PartyUserId == body.CustomerId && l.Entry.StatusId == 2)
-                .SumAsync(l => (decimal?)(l.DebitAmount - l.CreditAmount)) ?? 0m;
-
-            var wouldBe = outstanding + total;
-            var overLimit = party is not null && party.CreditLimit > 0 && wouldBe > party.CreditLimit;
+            var (wouldBe, limit, overLimit) = await AgainstLimit(body.CustomerId, total);
 
             var holdStatus = await _db.OrderStatuses.FirstOrDefaultAsync(s => s.StatusKey == "CREDIT_HOLD");
             var newStatus = await _db.OrderStatuses.FirstOrDefaultAsync(s => s.StatusKey == "SUBMITTED");
@@ -489,7 +482,7 @@ public class SalesController : ApiControllerBase
                 : newStatus.StatusId;
 
             var holdReason = overLimit
-                ? $"Order takes the balance to {wouldBe:N0} against a limit of {party!.CreditLimit:N0}."
+                ? $"{OverLimitWords} {wouldBe:N0} against a limit of {limit:N0}."
                 : null;
 
             var order = await SaveOrder(body, statusId, subtotal, discount, tax, total, holdReason);
@@ -1251,7 +1244,7 @@ public class SalesController : ApiControllerBase
                     {
                         message = role == OrderWorkflow.RoleAccountant
                             ? $"{order.OrderNo} is {order.Status.StatusName.ToLowerInvariant()}. "
-                              + "Accounts can change an order while it is confirmed or at Invoiced/Edit; "
+                              + "Accounts can change an order while it is confirmed, at Invoiced/Edit or over the limit; "
                               + "after that only the Super Admin can."
                             : "Only the Super Admin can edit an order. "
                               + "Ask for permission from the order screen and try again once it is approved."
@@ -1306,6 +1299,23 @@ public class SalesController : ApiControllerBase
             order.TotalAmount = total;
             /* OrderDate is deliberately NOT moved. When a sale happened is a
                fact about the business, not a field to tidy up later. */
+
+            /* HELD OVER THE LIMIT AND EDITED (the owner, 19 Dec): the sentence on
+               the hold has to match the new total. It never lifts the hold by
+               itself, even when the order now fits -- releasing is a person's
+               decision, with their name on it. A reason somebody typed is
+               theirs and is left alone. */
+            if (order.Status.StatusKey == OrderWorkflow.CreditHold &&
+                (order.CreditHoldReason is null
+                 || order.CreditHoldReason.StartsWith(OverLimitWords)
+                 || order.CreditHoldReason.StartsWith(WithinLimitWords)))
+            {
+                var (wouldBe, limit, over) = await AgainstLimit(body.CustomerId, total);
+                order.CreditHoldReason = over
+                    ? $"{OverLimitWords} {wouldBe:N0} against a limit of {limit:N0}."
+                    : $"{WithinLimitWords} and can be released: the balance would be {wouldBe:N0}"
+                      + (limit > 0 ? $" against {limit:N0}." : ".");
+            }
 
             _db.SalesOrderItems.RemoveRange(order.SalesOrderItems);
             await _db.SaveChangesAsync();
@@ -1468,6 +1478,27 @@ public class SalesController : ApiControllerBase
         {
             return Fail(ex, $"update order {id}");
         }
+    }
+
+    /* How an automatic hold reason begins, so an edit can tell one from a
+       reason a person typed. */
+    private const string OverLimitWords = "Order takes the balance to";
+    private const string WithinLimitWords = "After the edit this order is within the limit";
+
+    /// <summary>
+    /// What the customer would owe with an order of this size, and whether that
+    /// passes their limit. A limit of 0 is no limit.
+    /// </summary>
+    private async Task<(decimal WouldBe, decimal Limit, bool Over)> AgainstLimit(int customerId, decimal total)
+    {
+        var limit = await _db.Parties.AsNoTracking()
+            .Where(p => p.UserId == customerId)
+            .Select(p => (decimal?)p.CreditLimit).FirstOrDefaultAsync() ?? 0m;
+        var outstanding = await _db.JournalEntryLines
+            .Where(l => l.PartyUserId == customerId && l.Entry.StatusId == 2)
+            .SumAsync(l => (decimal?)(l.DebitAmount - l.CreditAmount)) ?? 0m;
+        var wouldBe = outstanding + total;
+        return (wouldBe, limit, limit > 0 && wouldBe > limit);
     }
 
     /// <summary>
